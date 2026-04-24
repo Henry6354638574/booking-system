@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>小老師考試時間搶位系統</title>
+    <style>
+        :root { --primary-color: #4A90E2; --success-color: #2ECC71; --danger-color: #E74C3C; --bg-color: #F5F7FA; --card-bg: #FFFFFF; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: var(--bg-color); margin: 0; padding: 20px; color: #333; }
+        .container { max-width: 800px; margin: 0 auto; }
+        .card { background: var(--card-bg); border-radius: 10px; padding: 20px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); margin-bottom: 20px; }
+        h1, h2, h3 { margin-top: 0; }
+        #login-section { display: block; text-align: center; max-width: 400px; margin: 0 auto; }
+        input[type="text"], input[type="password"] { width: 80%; padding: 10px; margin: 10px 0; font-size: 16px; border-radius: 5px; border: 1px solid #ccc; box-sizing: border-box; }
+        button { padding: 10px 15px; font-size: 14px; border-radius: 5px; border: none; cursor: pointer; transition: background 0.3s; margin-top: 10px; }
+        .btn-primary { background-color: var(--primary-color); color: white; font-weight: bold;}
+        .btn-primary:hover { background-color: #357ABD; }
+        .btn-logout { background-color: #7f8c8d; color: white; }
+        .slot-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 15px; }
+        .slot-item { background: #fff; border: 2px solid #e1e4e8; border-radius: 8px; padding: 15px; display: flex; justify-content: space-between; align-items: center; }
+        .slot-status { font-weight: bold; }
+        .status-open { color: var(--success-color); }
+        .status-booked { color: var(--danger-color); }
+        .btn-book { background-color: var(--success-color); color: white; }
+        .btn-cancel { background-color: var(--danger-color); color: white; }
+        .btn-disabled { background-color: #95A5A6; color: white; cursor: not-allowed; }
+        #admin-panel { background-color: #FFF3CD; border-left: 5px solid #FFC107; display: none; }
+        .btn-reset { background-color: #F39C12; color: white; width: 100%; font-weight: bold;}
+        
+        /* 修改密碼區塊專用樣式 */
+        #pwd-panel { background-color: #E8F8F5; border-left: 5px solid #1ABC9C; display: none; text-align: center;}
+        #login-error { color: var(--danger-color); font-size: 14px; display: none; margin-bottom: 10px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div id="login-section" class="card">
+        <h1>👋 搶位系統登入</h1>
+        <input type="text" id="username" placeholder="帳號 (可打中文科目)" autocomplete="off" />
+        <input type="password" id="password" placeholder="密碼" />
+        <div id="login-error">❌ 帳號或密碼錯誤</div>
+        <button class="btn-primary" style="width: 80%;" onclick="login()">登入</button>
+    </div>
+
+    <div id="app-section" style="display: none;">
+        <div class="header-bar card" style="display: flex; justify-content: space-between; align-items: center;">
+            <div>
+                <h2>📝 考試時間搶位板</h2>
+                <span id="welcome-msg"></span>
+            </div>
+            <div>
+                <button class="btn-primary" onclick="togglePwdPanel()">🔑 修改密碼</button>
+                <button class="btn-logout" onclick="logout()">登出</button>
+            </div>
+        </div>
+
+        <div id="pwd-panel" class="card">
+            <h3>變更您的密碼</h3>
+            <input type="password" id="old-pwd" placeholder="請輸入『舊』密碼"><br>
+            <input type="password" id="new-pwd" placeholder="請輸入『新』密碼"><br>
+            <button class="btn-primary" onclick="submitPwdChange()">確認修改</button>
+            <button onclick="togglePwdPanel()">取消</button>
+        </div>
+
+        <div id="admin-panel" class="card">
+            <h3>⚙️ 管理員後台</h3>
+            <button class="btn-reset" onclick="resetSlots()">⚠️ 一鍵重置所有時段</button>
+        </div>
+
+        <div class="card">
+            <h3>📌 本週開放時段 <button onclick="fetchSlots()" style="font-size:12px; padding:5px; margin-left:10px;">🔄 重新整理</button></h3>
+            <div id="slot-container" class="slot-list"></div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const chineseToEnglish = { '管理員':'admin', '數學':'math', '英文':'english', '國文':'chinese', '物理':'physics', '化學':'chemistry', '地理':'geography', '歷史':'history', '公民':'civics', '生物':'biology' };
+    let currentUser = null;
+
+    // 🌟 將登入請求發送給 Python 伺服器
+    async function login() {
+        let rawInput = document.getElementById('username').value.trim();
+        let userIn = chineseToEnglish[rawInput] ? chineseToEnglish[rawInput] : rawInput.toLowerCase();
+        const passIn = document.getElementById('password').value;
+
+        const response = await fetch('/api/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ user_id: userIn, password: passIn })
+        });
+        
+        const result = await response.json();
+
+        if (result.success) {
+            currentUser = result.user;
+            document.getElementById('login-error').style.display = 'none';
+            document.getElementById('login-section').style.display = 'none';
+            document.getElementById('app-section').style.display = 'block';
+            document.getElementById('welcome-msg').innerHTML = `目前身份：<strong>${currentUser.name}</strong>`;
+            document.getElementById('admin-panel').style.display = (currentUser.role === 'admin') ? 'block' : 'none';
+            fetchSlots();
+            window.polling = setInterval(fetchSlots, 5000);
+        } else {
+            document.getElementById('login-error').innerText = '❌ ' + result.message;
+            document.getElementById('login-error').style.display = 'block';
+        }
+    }
+
+    function logout() {
+        currentUser = null;
+        clearInterval(window.polling);
+        document.getElementById('username').value = '';
+        document.getElementById('password').value = '';
+        document.getElementById('login-section').style.display = 'block';
+        document.getElementById('app-section').style.display = 'none';
+        document.getElementById('pwd-panel').style.display = 'none';
+    }
+
+    // 🌟 顯示/隱藏修改密碼區塊
+    function togglePwdPanel() {
+        const panel = document.getElementById('pwd-panel');
+        panel.style.display = (panel.style.display === 'none') ? 'block' : 'none';
+        document.getElementById('old-pwd').value = '';
+        document.getElementById('new-pwd').value = '';
+    }
+
+    // 🌟 送出修改密碼請求
+    async function submitPwdChange() {
+        const oldPwd = document.getElementById('old-pwd').value;
+        const newPwd = document.getElementById('new-pwd').value;
+
+        if (!oldPwd || !newPwd) {
+            alert("密碼不能為空！");
+            return;
+        }
+
+        const response = await fetch('/api/change_password', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ user_id: currentUser.id, old_password: oldPwd, new_password: newPwd })
+        });
+        
+        const result = await response.json();
+        alert(result.message);
+        
+        if (result.success) {
+            togglePwdPanel(); // 修改成功就收起面板
+        }
+    }
+
+    // 取得與渲染時段
+    async function fetchSlots() {
+        const response = await fetch('/api/slots');
+        const slots = await response.json();
+        const container = document.getElementById('slot-container');
+        container.innerHTML = '';
+
+        slots.forEach(slot => {
+            const isBooked = slot.bookedBy !== null;
+            const isMyBooking = slot.bookedBy === currentUser.id;
+            let statusHtml = isBooked 
+                ? `<span class="slot-status status-booked">🔒 已被 [${slot.bookedByName}] 預約</span>`
+                : `<span class="slot-status status-open">🟢 開放中</span>`;
+            let buttonHtml = '';
+
+            if (currentUser.role === 'admin') buttonHtml = `<button class="btn-disabled" disabled>僅限小老師操作</button>`;
+            else if (!isBooked) buttonHtml = `<button class="btn-book" onclick="bookSlot('${slot.id}')">我要搶位</button>`;
+            else if (isMyBooking) buttonHtml = `<button class="btn-cancel" onclick="cancelSlot('${slot.id}')">取消預約</button>`;
+            else buttonHtml = `<button class="btn-disabled" disabled>已被搶走</button>`;
+
+            container.innerHTML += `<div class="slot-item"><div class="slot-info"><h3 style="margin: 0 0 5px 0;">${slot.name}</h3>${statusHtml}</div><div>${buttonHtml}</div></div>`;
+        });
+    }
+
+    async function bookSlot(slotId) {
+        await fetch('/api/book', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ slot_id: slotId, user_id: currentUser.id, user_name: currentUser.name }) });
+        fetchSlots();
+    }
+
+    async function cancelSlot(slotId) {
+        await fetch('/api/cancel', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ slot_id: slotId, user_id: currentUser.id }) });
+        fetchSlots();
+    }
+
+    async function resetSlots() {
+        if (confirm("確定要清空所有的預約紀錄嗎？")) {
+            await fetch('/api/reset', { method: 'POST' });
+            fetchSlots();
+        }
+    }
+
+    document.getElementById('password').addEventListener('keypress', function (e) { if (e.key === 'Enter') login(); });
+</script>
+</body>
+</html>
